@@ -47,10 +47,11 @@ objects:
 ```
 ````
 
-The plugin also accepts the current lightweight fence metadata options:
+The plugin also accepts the current lightweight fence metadata options. Preview
+mode follows `fence mode=` → plugin `previewMode` → `ShadedView`:
 
 ```md
-```relgeo padding=4 unit=mm sheet=front
+```relgeo mode=Linework padding=4 unit=mm sheet=front
 ...
 ```
 
@@ -61,13 +62,17 @@ The public plugin options are:
 | `fence` | `relgeo` | Non-empty language identifier; only matching fences are transformed. |
 | `classPrefix` | `relgeo-preview` | Non-empty CSS class prefix without whitespace. |
 | `failurePolicy` | `tolerant` | `tolerant` emits a safe placeholder/diagnostic; `strict` throws `RemarkRelgeoError`. |
+| `previewMode` | `ShadedView` | Site-level mode; only modes advertised by `@relgeo/renderer-svg` are accepted. |
 | `renderPreview` | unset | Optional function returning a safe `<svg>` string; unsafe output is rejected. |
 
 Unknown option keys are ignored and are never forwarded to core or the SVG
 renderer. Invalid option values fail deterministically when the plugin is
-created. Reusing one plugin instance is supported. `sheet=...` selects the
-canonical renderer sheet; view selection remains defined by the RelGeo sheet
-and view definitions rather than a separate plugin `view` option.
+created. An unsupported site-level `previewMode` is a configuration error; an
+unsupported fence `mode=` is surfaced as `UNSUPPORTED_PREVIEW_MODE` (or throws
+through `failurePolicy: 'strict'`). Reusing one plugin instance is supported.
+`sheet=...` selects the canonical renderer sheet; view selection remains
+defined by the RelGeo sheet and view definitions rather than a separate plugin
+`view` option.
 ```
 
 Without `padding`, embedded previews default to `0` so the result can blend
@@ -83,9 +88,12 @@ default is `failurePolicy: 'tolerant'`.
 The successful default output is intentionally small:
 
 ```html
-<div class="relgeo-preview__canvas">
+<figure class="relgeo-preview__canvas"
+  data-relgeo-preview-mode="ShadedView"
+  data-relgeo-preview-only="true"
+  data-relgeo-renderer="@relgeo/renderer-svg">
   <img class="relgeo-preview__image" alt="Rendered RelGeo preview" />
-</div>
+</figure>
 ```
 
 Preview errors use `data-relgeo-kind="preview-error"` and carry a serialized
@@ -98,6 +106,11 @@ diagnostic in tolerant mode and a thrown `RemarkRelgeoError` in strict mode.
 
 The plugin does not display the RelGeo source. Use `@relgeo/remark-relgeo-hl` with the
 `rg` fence when source readability is the intent.
+
+The Markdown adapter is preview-only: it does not read editor zoom, selection,
+theme, or overlay state, and it does not copy those preferences into an export
+request. The renderer receives an explicit preview request with the selected
+mode, target sheet, and frame padding.
 
 ## Current Status
 

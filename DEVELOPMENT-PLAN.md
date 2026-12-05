@@ -128,8 +128,8 @@ Arah yang sehat:
 Output jangka dekat yang sehat:
 
 1. output success minimum sesederhana mungkin agar menyatu dengan dokumen consumer
-2. bentuk minimum yang sehat untuk success case adalah `div.relgeo-preview__canvas > img.relgeo-preview__image`
-3. metadata `data-relgeo-*` tetap minimal
+2. bentuk minimum yang sehat untuk success case adalah `figure.relgeo-preview__canvas > img.relgeo-preview__image`
+3. metadata `data-relgeo-*` menyatakan mode, renderer capability, dan preview-only boundary
 4. fallback error tetap jelas namun tidak memaksakan pola presentasional yang berat
 
 Output jangka menengah:
@@ -157,16 +157,18 @@ Contoh opsi yang wajar:
 1. `sheet=...`
 2. `unit=...`
 3. `padding=...`
-4. opsi render hook ringan yang memang berguna bagi consumer
+4. `mode=Linework|ShadedView|RenderedView`
+5. opsi render hook ringan yang memang berguna bagi consumer
 
 ### 7.2 Render Strategy
 
 Yang perlu diputuskan lebih tegas:
 
 1. default render tetap SVG
-2. default asset strategy awal adalah inline data URI atau AST raw SVG
-3. kapan consumer boleh mengambil alih render sepenuhnya
-4. bagaimana menangani render yang mahal atau besar
+2. default preview mode adalah `ShadedView`; `Linework` dan `RenderedView` hanya dipilih jika capability renderer tersedia
+3. default asset strategy awal adalah inline data URI atau AST raw SVG
+4. kapan consumer boleh mengambil alih render sepenuhnya
+5. bagaimana menangani render yang mahal atau besar
 
 ### 7.3 Error Strategy
 

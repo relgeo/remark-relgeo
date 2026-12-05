@@ -1,5 +1,6 @@
 import { compileRelGeo } from '@relgeo/core';
-import { renderToSVG } from '@relgeo/renderer-svg';
+import { getSVGRendererCapabilities, renderToSVG } from '@relgeo/renderer-svg';
+import type { RenderMode } from '@relgeo/renderer-svg';
 import type { Code, Root } from 'mdast';
 import { visit } from 'unist-util-visit';
 
@@ -8,6 +9,14 @@ export const RELGEO_PACKAGE_LINE = '0.5.x';
 
 export type RemarkRelgeoFailurePolicy = 'tolerant' | 'strict';
 export type RemarkRelgeoAssetStrategy = 'inline-data-uri';
+export type RemarkRelgeoRenderMode = RenderMode;
+
+/**
+ * The plugin exposes only modes advertised by the renderer it delegates to.
+ * Keeping this as a capability-derived value prevents the Markdown adapter
+ * from silently inventing a mode that the active SVG backend cannot render.
+ */
+export const REMARK_RELGEO_RENDERER_CAPABILITIES = getSVGRendererCapabilities();
 
 export interface RemarkRelgeoSourceLocation {
   fence: string;
@@ -67,6 +76,8 @@ export interface RemarkRelgeoOptions {
   failurePolicy?: RemarkRelgeoFailurePolicy;
   assetStrategy?: RemarkRelgeoAssetStrategy;
   accessibleLabel?: string;
+  /** Site-level preview mode; an individual fence may override it with mode=. */
+  previewMode?: RemarkRelgeoRenderMode;
   renderPreview?: (source: string, node: Code) => string | null | undefined;
 }
 
@@ -80,6 +91,7 @@ type HastChild =
     };
 
 type MetaOptions = {
+  mode?: RemarkRelgeoRenderMode;
   padding?: number;
   profile?: string;
   sheet?: string;
@@ -199,12 +211,29 @@ function validateClassPrefix(value: string, optionName: string): string {
   return value;
 }
 
+function supportedPreviewModes(): readonly string[] {
+  return REMARK_RELGEO_RENDERER_CAPABILITIES.modes;
+}
+
+function isSupportedPreviewMode(value: unknown): value is RemarkRelgeoRenderMode {
+  return typeof value === 'string' && supportedPreviewModes().includes(value);
+}
+
+function unsupportedPreviewMode(value: unknown): PreviewBoundaryError {
+  return new PreviewBoundaryError(
+    'UNSUPPORTED_PREVIEW_MODE',
+    `Preview mode "${String(value)}" is not supported by ${REMARK_RELGEO_RENDERER_CAPABILITIES.backend}; supported modes: ${supportedPreviewModes().join(', ')}.`,
+    'validate',
+  );
+}
+
 function validateOptions(options: RemarkRelgeoOptions): {
   fence: string;
   classPrefix: string;
   failurePolicy: RemarkRelgeoFailurePolicy;
   assetStrategy: RemarkRelgeoAssetStrategy;
   accessibleLabel: string;
+  previewMode: RemarkRelgeoRenderMode;
 } {
   const fence = options.fence ?? 'relgeo';
   if (typeof fence !== 'string' || fence.trim() === '' || /\s/.test(fence)) {
@@ -246,7 +275,22 @@ function validateOptions(options: RemarkRelgeoOptions): {
     );
   }
 
-  return { fence, classPrefix, failurePolicy, assetStrategy, accessibleLabel: accessibleLabel.trim() };
+  const previewMode = options.previewMode ?? 'ShadedView';
+  if (!isSupportedPreviewMode(previewMode)) {
+    throw new RemarkRelgeoConfigurationError(
+      `previewMode must be one of ${supportedPreviewModes().join(', ')} for ${REMARK_RELGEO_RENDERER_CAPABILITIES.backend}.`,
+      'options.previewMode',
+    );
+  }
+
+  return {
+    fence,
+    classPrefix,
+    failurePolicy,
+    assetStrategy,
+    accessibleLabel: accessibleLabel.trim(),
+    previewMode,
+  };
 }
 
 function isSafeSvg(svg: string): boolean {
@@ -271,6 +315,14 @@ function parseMetaOptions(rawMeta?: string | null): MetaOptions {
 
     if (key === 'sheet') {
       options.sheet = value;
+      continue;
+    }
+
+    if (key === 'mode') {
+      if (!isSupportedPreviewMode(value)) {
+        throw unsupportedPreviewMode(value);
+      }
+      options.mode = value;
       continue;
     }
 
@@ -318,6 +370,7 @@ function renderPreviewFromPipeline(
   code: AnnotatedCode,
   fence: string,
   accessibleLabel: string,
+  previewMode: RemarkRelgeoRenderMode,
 ): PreviewRenderResult {
   const scene = compileRelGeo(source, {
     profile: meta.profile,
@@ -337,8 +390,14 @@ function renderPreviewFromPipeline(
 
   return {
     svg: addAccessibleSvgMetadata(renderToSVG(scene, {
-      padding: meta.padding ?? 0,
-      sheetId: meta.sheet,
+      request: {
+        mode: previewMode,
+        preview: {
+          mode: previewMode,
+          ...(meta.sheet ? { target: { sheetId: meta.sheet } } : {}),
+          frame: { padding: meta.padding ?? 0 },
+        },
+      },
     }), accessibleLabel),
     ...(diagnostic ? { diagnostic } : {}),
   };
@@ -368,7 +427,7 @@ function addAccessibleSvgMetadata(svg: string, label: string): string {
 }
 
 export function remarkRelgeo(options: RemarkRelgeoOptions = {}) {
-  const { fence, classPrefix, failurePolicy, assetStrategy, accessibleLabel } = validateOptions(options);
+  const { fence, classPrefix, failurePolicy, assetStrategy, accessibleLabel, previewMode } = validateOptions(options);
 
   return function transformer(tree: Root) {
     visit(tree, 'code', (node) => {
@@ -378,14 +437,23 @@ export function remarkRelgeo(options: RemarkRelgeoOptions = {}) {
       let meta: MetaOptions = {};
       let renderedPreview: string | null = null;
       let diagnostic: RemarkRelgeoDiagnostic | null = null;
+      let selectedMode: RemarkRelgeoRenderMode = previewMode;
 
       try {
         meta = parseMetaOptions(code.meta);
+        selectedMode = meta.mode ?? previewMode;
         const customPreview = options.renderPreview?.(code.value, code);
         if (customPreview !== undefined && customPreview !== null) {
           renderedPreview = customPreview;
         } else {
-          const pipelineResult = renderPreviewFromPipeline(code.value, meta, code, fence, accessibleLabel);
+          const pipelineResult = renderPreviewFromPipeline(
+            code.value,
+            meta,
+            code,
+            fence,
+            accessibleLabel,
+            selectedMode,
+          );
           renderedPreview = pipelineResult.svg;
           diagnostic = pipelineResult.diagnostic ?? null;
         }
@@ -402,9 +470,11 @@ export function remarkRelgeo(options: RemarkRelgeoOptions = {}) {
           );
         }
       } catch (error) {
-        const fallbackCode = error instanceof Error && error.message.startsWith('INVALID_PREVIEW_META:')
-          ? 'INVALID_PREVIEW_META'
-          : 'PREVIEW_RENDER_FAILED';
+        const fallbackCode = error instanceof PreviewBoundaryError
+          ? error.code
+          : error instanceof Error && error.message.startsWith('INVALID_PREVIEW_META:')
+            ? 'INVALID_PREVIEW_META'
+            : 'PREVIEW_RENDER_FAILED';
         diagnostic = createPreviewDiagnostic(error, code, fence, fallbackCode);
       }
 
@@ -439,6 +509,9 @@ export function remarkRelgeo(options: RemarkRelgeoOptions = {}) {
               'data-relgeo-dsl-version': RELGEO_DSL_VERSION,
               'data-relgeo-package-line': RELGEO_PACKAGE_LINE,
               'data-relgeo-plugin': 'remark-relgeo',
+              'data-relgeo-preview-mode': selectedMode,
+              'data-relgeo-preview-only': 'true',
+              'data-relgeo-renderer': REMARK_RELGEO_RENDERER_CAPABILITIES.backend,
               'data-relgeo-meta': code.meta ?? '',
               'data-relgeo-asset-strategy': assetStrategy,
               role: 'figure',
@@ -457,6 +530,9 @@ export function remarkRelgeo(options: RemarkRelgeoOptions = {}) {
               'data-relgeo-dsl-version': RELGEO_DSL_VERSION,
               'data-relgeo-package-line': RELGEO_PACKAGE_LINE,
               'data-relgeo-plugin': 'remark-relgeo',
+              'data-relgeo-preview-mode': selectedMode,
+              'data-relgeo-preview-only': 'true',
+              'data-relgeo-renderer': REMARK_RELGEO_RENDERER_CAPABILITIES.backend,
               'data-relgeo-meta': code.meta ?? '',
               'data-relgeo-diagnostic': serializeDiagnostic(fallbackDiagnostic),
               role: 'alert',

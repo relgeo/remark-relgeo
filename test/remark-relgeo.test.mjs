@@ -64,6 +64,56 @@ test('turns relgeo into a lightweight preview-only image', () => {
   assert.doesNotMatch(svg, /<pre|<code/);
 });
 
+test('defaults to ShadedView and keeps preview-only state separate from editor overlays', () => {
+  const node = runPlugin();
+  const props = node.data.hProperties;
+  const svg = decodeURIComponent(node.data.hChildren[0].properties.src.split(',', 2)[1]);
+
+  assert.equal(props['data-relgeo-preview-mode'], 'ShadedView');
+  assert.equal(props['data-relgeo-preview-only'], 'true');
+  assert.equal(props['data-relgeo-renderer'], '@relgeo/renderer-svg');
+  assert.equal(props.zoom, undefined);
+  assert.equal(props.selection, undefined);
+  assert.equal(props.overlay, undefined);
+  assert.doesNotMatch(svg, /data-(?:zoom|selection|overlay)=/i);
+  // ShadedView preserves authored stroke color; Linework is the explicit
+  // contrast override tested below.
+  assert.match(svg, /stroke="#64748b"/);
+});
+
+test('applies fence mode before plugin/site mode and forwards only supported modes', () => {
+  const siteDefault = runPlugin({ options: { previewMode: 'Linework' } });
+  const fenceOverride = runPlugin({
+    meta: 'mode=ShadedView',
+    options: { previewMode: 'Linework' },
+  });
+  const explicitLinework = runPlugin({ meta: 'mode=Linework' });
+
+  assert.equal(siteDefault.data.hProperties['data-relgeo-preview-mode'], 'Linework');
+  assert.equal(fenceOverride.data.hProperties['data-relgeo-preview-mode'], 'ShadedView');
+  assert.equal(explicitLinework.data.hProperties['data-relgeo-preview-mode'], 'Linework');
+  assert.match(
+    decodeURIComponent(explicitLinework.data.hChildren[0].properties.src.split(',', 2)[1]),
+    /stroke="#1f2937"/,
+  );
+});
+
+test('surfaces unsupported fence modes as diagnostics instead of silently falling back', () => {
+  const tolerant = runPlugin({ meta: 'mode=Wireframe' });
+  const diagnostic = JSON.parse(tolerant.data.hProperties['data-relgeo-diagnostic']);
+
+  assert.equal(tolerant.data.hProperties['data-relgeo-kind'], 'preview-error');
+  assert.equal(diagnostic.code, 'UNSUPPORTED_PREVIEW_MODE');
+  assert.match(diagnostic.message, /Wireframe/);
+  assert.match(diagnostic.message, /Linework, ShadedView, RenderedView/);
+
+  assert.throws(
+    () => runPlugin({ meta: 'mode=Wireframe', options: { failurePolicy: 'strict' } }),
+    (error) => error.name === 'RemarkRelgeoError'
+      && error.diagnostic.code === 'UNSUPPORTED_PREVIEW_MODE',
+  );
+});
+
 test('preserves fence metadata while applying render options through the pipeline', () => {
   const node = runPlugin({ meta: 'padding=4 unit=mm' });
   const props = node.data.hProperties;
@@ -194,6 +244,12 @@ test('validates preview options while ignoring unknown keys', () => {
   assert.throws(() => remarkRelgeo({ classPrefix: 'not valid' }), TypeError);
   assert.throws(() => remarkRelgeo({ failurePolicy: 'sometimes' }), TypeError);
   assert.throws(() => remarkRelgeo({ renderPreview: 'not a function' }), TypeError);
+  assert.throws(
+    () => remarkRelgeo({ previewMode: 'Wireframe' }),
+    (error) => error.name === 'RemarkRelgeoConfigurationError'
+      && error.path === 'options.previewMode'
+      && error.code === 'INVALID_PREVIEW_OPTIONS',
+  );
 });
 
 test('keeps a valid preview when the runtime reports a non-fatal constraint diagnostic', () => {
