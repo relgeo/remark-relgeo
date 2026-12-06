@@ -73,6 +73,14 @@ through `failurePolicy: 'strict'`). Reusing one plugin instance is supported.
 `sheet=...` selects the canonical renderer sheet; view selection remains
 defined by the RelGeo sheet and view definitions rather than a separate plugin
 `view` option.
+
+The default `ShadedView` preview uses the work-view defaults for the SVG
+settings that apply to a static image: all document roles are visible, geometry
+stroke is `2 px`, helper stroke is `1 px`, point diameter is `8 px`, arrowhead
+size is `8 px`, marker size is `6 px`, and auxiliary text is `8 pt` (converted
+to CSS pixels for the SVG renderer). Dimensions and annotations remain visible.
+Editor-only overlays are excluded: the Markdown image has no grid, indices,
+anchor points, labels, or bounding boxes.
 ```
 
 Without `padding`, embedded previews default to `0` so the result can blend
