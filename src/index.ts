@@ -394,6 +394,44 @@ function renderPreviewFromPipeline(
         mode: previewMode,
         preview: {
           mode: previewMode,
+          ...(previewMode !== 'RenderedView'
+            ? {
+                screenSpace: {
+                  policy: 'Static' as const,
+                  strokeWidth: 2,
+                  helperStrokeWidth: 1,
+                  pointSize: 4,
+                  arrowheadSize: 8,
+                  markerSize: 6,
+                  // Editor controls are points; the renderer consumes CSS px.
+                  nonObjectTextSize: 8 * (96 / 72),
+                },
+                visibility: {
+                  roles: {
+                    point: true,
+                    final: true,
+                    construction: true,
+                    guide: true,
+                    centerline: true,
+                    hidden: true,
+                    section: true,
+                    cut: true,
+                    fold: true,
+                    dimension: true,
+                    annotation: true,
+                  },
+                  // A Markdown embed is a static SVG, not an editor viewport.
+                  // Keep editor overlays and grid out of the generated image.
+                  overlays: {
+                    enabled: false,
+                    anchors: false,
+                    labels: false,
+                    bounds: false,
+                    diagnostics: false,
+                  },
+                },
+              }
+            : {}),
           ...(meta.sheet ? { target: { sheetId: meta.sheet } } : {}),
           frame: { padding: meta.padding ?? 0 },
         },

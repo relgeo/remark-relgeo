@@ -1,6 +1,6 @@
 {
   "name": "@relgeo/remark-relgeo",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Remark plugin for RelGeo preview and embed in fenced code `relgeo` blocks",
   "homepage": "https://relgeo.github.io/",
   "repository": {
@@ -43,8 +43,8 @@
     "access": "public"
   },
   "dependencies": {
-    "@relgeo/core": "^0.5.0",
-    "@relgeo/renderer-svg": "^0.5.0",
+    "@relgeo/core": "^0.5.8",
+    "@relgeo/renderer-svg": "^0.5.6",
     "unist-util-visit": "^5.0.0"
   },
   "devDependencies": {
